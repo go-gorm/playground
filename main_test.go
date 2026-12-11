@@ -3,33 +3,32 @@ package main
 import (
 	"testing"
 
+	"gorm.io/gorm"
 	"gorm.io/playground/models"
 )
 
 // GORM_REPO: https://github.com/go-gorm/gorm.git
 // GORM_BRANCH: master
-// TEST_DRIVERS: sqlite, mysql, postgres, sqlserver
+// TEST_DRIVERS: mysql
 
+// CVE-2026-142187: CreateView inlines the subquery vars with ExplainSQL, which does not escape backslashes.
+// On MySQL a value ending in \' closes the literal early, so the rest of the value runs as SQL in the view.
 func TestGORM(t *testing.T) {
-	user := models.User{Name: "jinzhu"}
+	DB.Create(&[]models.User{{Name: "alice"}, {Name: "bob"}})
 
-	DB.Create(&user)
+	payload := `\' OR 1=1 -- `
+	query := DB.Model(&models.User{}).Select("id, name").Where("name = ?", payload)
+	DB.Migrator().DropView("cve_users_view")
+	if err := DB.Migrator().CreateView("cve_users_view", gorm.ViewOption{Query: query}); err != nil {
+		t.Fatalf("CreateView: %v", err)
+	}
+	defer DB.Migrator().DropView("cve_users_view")
 
-	var result models.User
-	if err := DB.First(&result, user.ID).Error; err != nil {
-		t.Errorf("Failed, got error: %v", err)
+	var count int64
+	if err := DB.Table("cve_users_view").Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("the view should only match name = %q and hold no rows, got %d rows: the value was injected as SQL", payload, count)
 	}
 }
-
-// func TestGORMGen(t *testing.T) {
-// 	user := models.User{Name: "jinzhu2"}
-// 	ctx := context.Background()
-
-// 	gorm.G[models.User](DB).Create(ctx, &user)
-
-// 	if u, err := gorm.G[models.User](DB).Where(g.User.ID.Eq(user.ID)).First(ctx); err != nil {
-// 		t.Errorf("Failed, got error: %v", err)
-// 	} else if u.Name != user.Name {
-// 		t.Errorf("Failed, got user name: %v", u.Name)
-// 	}
-// }
