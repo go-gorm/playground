@@ -3,33 +3,22 @@ package main
 import (
 	"testing"
 
-	"gorm.io/playground/models"
+	"gorm.io/gorm/clause"
 )
 
 // GORM_REPO: https://github.com/go-gorm/gorm.git
 // GORM_BRANCH: master
-// TEST_DRIVERS: sqlite, mysql, postgres, sqlserver
+// TEST_DRIVERS: sqlite
 
 func TestGORM(t *testing.T) {
-	user := models.User{Name: "jinzhu"}
-
-	DB.Create(&user)
-
-	var result models.User
-	if err := DB.First(&result, user.ID).Error; err != nil {
-		t.Errorf("Failed, got error: %v", err)
+	for _, columns := range [][]clause.Column{nil, {}, make([]clause.Column, 0, 2)} {
+		stmt := DB.Clauses(
+			clause.Returning{Columns: columns},
+			clause.Returning{Columns: []clause.Column{{Name: "amount"}}},
+		).Statement
+		stmt.Build("RETURNING")
+		if got := stmt.SQL.String(); got != "RETURNING *" {
+			t.Errorf("nil=%t cap=%d: got %q, want RETURNING *", columns == nil, cap(columns), got)
+		}
 	}
 }
-
-// func TestGORMGen(t *testing.T) {
-// 	user := models.User{Name: "jinzhu2"}
-// 	ctx := context.Background()
-
-// 	gorm.G[models.User](DB).Create(ctx, &user)
-
-// 	if u, err := gorm.G[models.User](DB).Where(g.User.ID.Eq(user.ID)).First(ctx); err != nil {
-// 		t.Errorf("Failed, got error: %v", err)
-// 	} else if u.Name != user.Name {
-// 		t.Errorf("Failed, got user name: %v", u.Name)
-// 	}
-// }
